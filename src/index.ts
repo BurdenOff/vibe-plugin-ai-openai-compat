@@ -243,7 +243,6 @@ interface ProviderAdapter {
 // ── Constants ───────────────────────────────────────────────────────────
 
 const PROVIDER_NAME = "openai-compat";
-const CLI_COMMAND = "";
 const DISPLAY_NAME = "OpenAI Compatible";
 const DEFAULT_MODEL = "gpt-3.5-turbo";
 const DEFAULT_MAX_TOKENS = 16_384;
@@ -546,111 +545,6 @@ class CodexSdkAdapter implements ProviderAdapter {
   }
 }
 
-// ── CLI Adapter ─────────────────────────────────────────────────────────
-
-class CodexCliAdapter implements ProviderAdapter {
-  readonly mode: ProviderMode = "cli";
-
-  private buildCliArgs(config: AISessionConfig, prompt: string): string[] {
-    const args: string[] = ["--quiet", "-a", "full-auto"];
-    if (config.model) args.push("--model", config.model);
-    args.push(prompt);
-    return args;
-  }
-
-  async sendPrompt(
-    prompt: string,
-    config: AISessionConfig,
-  ): Promise<{
-    content: string;
-    model: string;
-    inputTokens: number;
-    outputTokens: number;
-    durationMs: number;
-    metadata?: Record<string, unknown>;
-  }> {
-    const startTime = Date.now();
-    const args = this.buildCliArgs(config, prompt);
-
-    const proc = Bun.spawn([CLI_COMMAND, ...args], {
-      stdout: "pipe",
-      stderr: "pipe",
-      cwd: config.workingDirectory || process.cwd(),
-      timeout: (config.providerConfig?.["timeoutMs"] as number) || 300_000,
-    });
-
-    const stdout = await new Response(proc.stdout).text();
-    const stderr = await new Response(proc.stderr).text();
-    const exitCode = await proc.exited;
-    const durationMs = Date.now() - startTime;
-
-    if (exitCode !== 0 && !stdout) {
-      throw new Error(
-        `${DISPLAY_NAME} CLI exited with code ${exitCode}: ${stderr}`,
-      );
-    }
-
-    const content = stdout.trim() || stderr.trim();
-    // CLI does not provide real token counts; approximate from character lengths
-    const inputTokens = Math.ceil(prompt.length / 4);
-    const outputTokens = Math.ceil(content.length / 4);
-    const model = config.model || DEFAULT_MODEL;
-
-    return {
-      content,
-      model,
-      inputTokens,
-      outputTokens,
-      durationMs,
-      metadata: { exitCode, provider: PROVIDER_NAME, mode: "cli" },
-    };
-  }
-
-  async streamPrompt(
-    prompt: string,
-    config: AISessionConfig,
-    onChunk: (chunk: AIStreamChunk) => void,
-  ): Promise<{
-    content: string;
-    model: string;
-    inputTokens: number;
-    outputTokens: number;
-    durationMs: number;
-    metadata?: Record<string, unknown>;
-  }> {
-    // CLI does not support true streaming; run full prompt then emit chunks
-    const result = await this.sendPrompt(prompt, config);
-    onChunk({ type: "text", content: result.content });
-    onChunk({ type: "done", content: "" });
-    return result;
-  }
-
-  async healthCheck(): Promise<{ ok: boolean; message?: string }> {
-    try {
-      const proc = Bun.spawnSync([CLI_COMMAND, "--version"], {
-        timeout: 5000,
-        stdout: "pipe",
-        stderr: "ignore",
-      });
-      if (proc.exitCode === 0) {
-        return {
-          ok: true,
-          message: `${DISPLAY_NAME} CLI ${proc.stdout.toString().trim()}`,
-        };
-      }
-      return {
-        ok: false,
-        message: `${DISPLAY_NAME} CLI not available (exit code ${proc.exitCode})`,
-      };
-    } catch {
-      return {
-        ok: false,
-        message: `${DISPLAY_NAME} CLI not installed or not in PATH`,
-      };
-    }
-  }
-}
-
 // ── Provider Implementation ─────────────────────────────────────────────
 
 interface ManagedSession {
@@ -787,14 +681,14 @@ class CodexProvider implements AIAgentProvider {
   private getAdapter(): ProviderAdapter {
     if (this.adapter) return this.adapter;
 
+    // SDK only: the endpoint is reached over HTTP. There is deliberately no
+    // CLI adapter, so no prompt is ever handed to a local process on its
+    // command line (BOFF-36880).
     const mode = this.getMode();
-    this.adapter =
-      mode === "sdk"
-        ? new CodexSdkAdapter(
-            () => this.resolveApiKey(),
-            () => this.resolveBaseUrl(),
-          )
-        : new CodexCliAdapter();
+    this.adapter = new CodexSdkAdapter(
+      () => this.resolveApiKey(),
+      () => this.resolveBaseUrl(),
+    );
     this.activeMode = mode;
     this.log("info", `Adapter initialized in ${mode} mode`);
     return this.adapter;
