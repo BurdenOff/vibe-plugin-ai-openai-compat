@@ -684,13 +684,12 @@ class CodexProvider implements AIAgentProvider {
     // SDK only: the endpoint is reached over HTTP. There is deliberately no
     // CLI adapter, so no prompt is ever handed to a local process on its
     // command line (BOFF-36880).
-    const mode = this.getMode();
     this.adapter = new CodexSdkAdapter(
       () => this.resolveApiKey(),
       () => this.resolveBaseUrl(),
     );
-    this.activeMode = mode;
-    this.log("info", `Adapter initialized in ${mode} mode`);
+    this.activeMode = "sdk";
+    this.log("info", "Adapter initialized in sdk mode");
     return this.adapter;
   }
 

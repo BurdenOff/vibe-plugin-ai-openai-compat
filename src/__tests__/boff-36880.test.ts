@@ -48,6 +48,7 @@ function provider(): TestProvider {
 }
 
 afterEach(() => {
+  lastInput = null;
   delete process.env["OPENAI_COMPAT_API_KEY"];
   mock.restore();
 });
