@@ -24,6 +24,10 @@ AI **providers** implement the `AIProvider` contract from `@vibecontrols/vibe-pl
 
 This package is a **provider** registered against the `@vibecontrols/vibe-plugin-ai` meta plugin. Install the meta plugin first; this provider plugs into it.
 
+### Prompt privacy
+
+The plugin sends prompts, including the conversation context, to the configured endpoint over HTTP. It does not start a local command-line program, so a prompt never appears in the process list of the machine.
+
 ## Upstream
 
 - **OpenAI API Specification** — <https://platform.openai.com/docs/api-reference>
